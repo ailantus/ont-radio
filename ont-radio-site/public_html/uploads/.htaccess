@@ -1,0 +1,5 @@
+Options -Indexes -ExecCGI
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>
+# audio klasörü webden kapalı; ses /stream üzerinden verilir

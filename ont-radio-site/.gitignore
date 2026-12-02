@@ -1,0 +1,12 @@
+config.php
+data/
+public_html/uploads/images/*
+public_html/uploads/audio/*
+!public_html/uploads/images/.gitkeep
+!public_html/uploads/audio/.gitkeep
+public_html/router-dev.php
+*.log
+.DS_Store
+
+__pycache__/
+*.pyc
