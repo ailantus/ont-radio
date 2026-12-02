@@ -48,6 +48,21 @@ final class Audio
         exit('Ses kaynağı bulunamadı');
     }
 
+    /** Tek paylaşılabilir yayın linki: çalan parçayı servis et; harici akış varsa oraya yönlendir. */
+    public static function serveCurrent(): never
+    {
+        $external = Settings::get('stream_url', '');
+        if ($external === '') $external = (string) Config::get('stream_url', '');
+        if ($external !== '') { header('Location: ' . $external, true, 302); exit; }
+        $state = Radio::state();
+        $id = (int) ($state['track_id'] ?? 0);
+        if ($id > 0) self::serve($id);
+        // parça yoksa sessizlik
+        $silence = Config::docroot() . '/silence.mp3';
+        if (is_file($silence)) Stream::serveFile($silence, 'audio/mpeg', 3600);
+        http_response_code(502); exit;
+    }
+
     private static function serveTelegram(string $fileId, string $silence): void
     {
         $token = Telegram::botToken();

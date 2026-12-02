@@ -7,6 +7,15 @@ final class ApiRoutes
     public static function register(Router $r): void
     {
     // ---- Orijinal ONT RADIO uyumluluğu ----
+    // --- tek paylaşılabilir yayın linki ---
+    $r->get('/stream-radio', fn() => Audio::serveCurrent());
+    $r->get('/stream.radio', fn() => Audio::serveCurrent());
+    $r->get('/listen', fn() => Audio::serveCurrent());
+    $r->get('/radio-stream', fn() => Audio::serveCurrent());
+    $r->get('/stream-radio.m3u', fn() => ont_m3u_output());
+    $r->get('/stream.m3u', fn() => ont_m3u_output());
+    $r->get('/stream-radio.pls', fn() => ont_pls_output());
+    $r->get('/stream.pls', fn() => ont_pls_output());
     $r->get('/stream', fn() => Audio::serve($_GET['id'] ?? $_GET['file_id'] ?? ''));
     $r->get('/stream.php', fn() => Audio::serve($_GET['id'] ?? $_GET['file_id'] ?? ''));
     $r->get('/playlist', fn() => json_out(['ok' => true, 'tracks' => Radio::playableTracks()], 200, ['Access-Control-Allow-Origin' => '*']));
@@ -236,6 +245,30 @@ function ont_control_post(): never
         json_error('unknown action', 400);
     }
     json_out(['ok' => true, 'state' => $state, 'server_time' => microtime(true)]);
+}
+
+/** M3U yayın listesi. */
+function ont_m3u_output(): never
+{
+    $name = Settings::get('station_name', 'ONT RADIO');
+    $url = base_url() . '/stream-radio';
+    header('Content-Type: audio/x-mpegurl; charset=utf-8');
+    header('Content-Disposition: inline; filename="ont-radio.m3u"');
+    header('Cache-Control: no-store');
+    echo "#EXTM3U\n#EXTINF:-1," . $name . "\n" . $url . "\n";
+    exit;
+}
+
+/** PLS yayın listesi. */
+function ont_pls_output(): never
+{
+    $name = Settings::get('station_name', 'ONT RADIO');
+    $url = base_url() . '/stream-radio';
+    header('Content-Type: audio/x-scpls; charset=utf-8');
+    header('Content-Disposition: inline; filename="ont-radio.pls"');
+    header('Cache-Control: no-store');
+    echo "[playlist]\nFile1=" . $url . "\nTitle1=" . $name . "\nLength1=-1\nNumberOfEntries=1\nVersion=2\n";
+    exit;
 }
 
 function ont_stats_output(): never
