@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** Senkron radyo oynatıcı. Sunucu durumunu takip eder, ExoPlayer'ı senkronlar. */
-class RadioController(context: Context, private val api: Api, private val scope: CoroutineScope) {
+class RadioController(private val context: Context, private val api: Api, private val scope: CoroutineScope) {
     val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         .setHandleAudioBecomingNoisy(true)
@@ -50,11 +50,11 @@ class RadioController(context: Context, private val api: Api, private val scope:
         pollJob?.cancel(); heartbeatJob?.cancel()
         pollJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
-                runCatching { applyState(api.state()) }
+                runCatching { applyState(api.state()) }.onFailure { android.util.Log.e("ONT", "poll failed: " + it.javaClass.simpleName + ": " + it.message) }
                 delay(3000)
             }
         }
-        heartbeatJob = scope.launch(Dispatchers.IO) {
+        heartbeatJob = scope.launch(Dispatchers.Main) {
             while (isActive) { api.heartbeat(player.isPlaying); delay(10000) }
         }
     }
@@ -64,6 +64,7 @@ class RadioController(context: Context, private val api: Api, private val scope:
     private fun serverNow(): Double = (System.currentTimeMillis() / 1000.0) + serverOffset
 
     private fun applyState(st: RadioState) {
+        android.util.Log.d("ONT", "state ok=" + st.ok + " tracks=" + st.tracks.size + " current=" + (st.current?.title ?: "null") + " track_id=" + st.trackId)
         if (st.serverTime > 0) serverOffset = st.serverTime - (System.currentTimeMillis() / 1000.0)
         _state.value = st
         _listeners.value = st.listeners
@@ -71,18 +72,36 @@ class RadioController(context: Context, private val api: Api, private val scope:
         val track = st.current ?: return
         val url = api.streamUrl(track)
         val target = effectivePosition(st)
+        val trackChanged = url != currentUrl
 
-        scope.launch(Dispatchers.Main) {
-            if (url != currentUrl) {
+        scope.launch {
+            if (trackChanged) {
                 currentUrl = url
-                player.setMediaItem(MediaItem.fromUri(url))
-                player.prepare()
-                seekSafe(target)
-            } else if (abs(player.currentPosition / 1000.0 - target) > 1.5) {
-                seekSafe(target)
+                val tmp = java.io.File(context.cacheDir, "ont-stream-" + st.trackId + ".bin")
+                val ok = api.downloadStream(url, tmp)
+                if (ok) {
+                    val playUri = android.net.Uri.fromFile(tmp)
+                    scope.launch(Dispatchers.Main) {
+                        player.setMediaItem(MediaItem.fromUri(playUri))
+                        player.prepare()
+                        seekSafe(target)
+                        player.playWhenReady = st.playing
+                        if (st.playing) player.play()
+                    }
+                } else {
+                    android.util.Log.w("ONT", "stream download failed for " + url)
+                    // son çare: doğrudan URL dene
+                    scope.launch(Dispatchers.Main) {
+                        player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = st.playing
+                    }
+                }
             }
-            player.playWhenReady = st.playing
-            if (st.playing && !player.isPlaying) player.play() else if (!st.playing && player.isPlaying) player.pause()
+            scope.launch(Dispatchers.Main) {
+                // ExoPlayer YALNIZCA main thread'de
+                if (!trackChanged && abs(player.currentPosition / 1000.0 - target) > 1.5) seekSafe(target)
+                player.playWhenReady = st.playing
+                if (st.playing && !player.isPlaying) player.play() else if (!st.playing && player.isPlaying) player.pause()
+            }
         }
     }
 

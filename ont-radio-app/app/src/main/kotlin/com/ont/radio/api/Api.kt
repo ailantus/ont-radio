@@ -14,6 +14,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
+import java.net.CookieHandler
+import java.net.CookieManager
+import java.net.CookiePolicy
+import java.net.HttpCookie
+import java.net.URI
 
 class Api(context: Context) {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("ont_radio", Context.MODE_PRIVATE)
@@ -35,13 +40,23 @@ class Api(context: Context) {
 
     fun setBaseUrl(url: String) { prefs.edit().putString("base_url", url.trimEnd('/')).apply() }
 
+    // java.net CookieManager -> ExoPlayer da paylaşır (InfinityFree __test vb.)
+    private val javaNetCm = CookieManager().apply { setCookiePolicy(CookiePolicy.ACCEPT_ALL) }.also { CookieHandler.setDefault(it) }
+
     // persistent cookie jar
     private val cookieStore = mutableMapOf<String, MutableList<Cookie>>()
-    private val cookieJar = object : CookieJar {
+    val cookieJar: CookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             val key = url.host
             val list = cookieStore.getOrPut(key) { mutableListOf() }
             cookies.forEach { c -> list.removeAll { it.name == c.name }; list.add(c) }
+            // ExoPlayer'a paylaş
+            runCatching {
+                val uri = URI(url.scheme + "://" + url.host)
+                cookies.forEach { c ->
+                    javaNetCm.cookieStore.add(uri, HttpCookie(c.name, c.value).apply { path = "/"; domain = url.host })
+                }
+            }
             // persist session cookie
             cookies.firstOrNull { it.name == "ont_sid" }?.let { prefs.edit().putString("ont_sid", it.value).apply() }
         }
@@ -60,6 +75,7 @@ class Api(context: Context) {
 
     private val client = OkHttpClient.Builder()
         .cookieJar(cookieJar)
+        .addInterceptor(AesChallengeInterceptor(cookieJar))
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
@@ -99,6 +115,18 @@ class Api(context: Context) {
 
     private inline fun <reified T> decode(s: String): T = JsonLenient.decodeFromString(serializer<T>(), s)
 
+    /** Ses akışını kendi OkHttp'ımızla (AES+cookie) indir -> geçici dosya. */
+    suspend fun downloadStream(url: String, dest: java.io.File): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url(url).header("X-Requested-With", "XMLHttpRequest").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext false
+                resp.body?.byteStream()?.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
+            }
+            dest.length() > 0
+        }.getOrDefault(false)
+    }
+
     // ---------- endpoints ----------
     suspend fun refreshCsrf() { runCatching { val r = decode<AuthResponse>(get("/api/auth/me")); csrf = r.csrf; rememberAuth(r) } }
 
@@ -121,7 +149,7 @@ class Api(context: Context) {
 
     suspend fun logout() { runCatching { post("/api/auth/logout", "{}") }; user = null; isAdmin = false; isDj = false; csrf = null; prefs.edit().remove("ont_sid").remove("csrf").apply(); cookieStore.clear() }
 
-    suspend fun state(): RadioState = decode(get("/api/state"))
+    suspend fun state(): RadioState { val raw = get("/api/state"); android.util.Log.d("ONT", "state raw: " + raw.take(1200)); return decode(raw) }
     suspend fun listeners(): Long = runCatching { decode<ListenersResp>(get("/api/listeners")).listeners }.getOrDefault(0)
     suspend fun heartbeat(playing: Boolean) { runCatching { post("/api/listen", """{"playing":$playing}""") } }
     suspend fun control(action: String, trackId: Long? = null, position: Double? = null, playing: Boolean? = null): Boolean {
