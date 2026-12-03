@@ -1,0 +1,39 @@
+# ONT RADIO — Icecast kurulumu (kesintisiz VLC için).
+# podman/docker ile:  podman run -d --name icecast -p 8000:8000 -v $PWD/icecast.yml:/etc/icecast2/icecast.xml icecast/icecast
+# NOT: gerçek kullanımda admin/source parolalarını güçlü yapın, harici erişim için TLS reverse proxy (Caddy/Nginx) koyun.
+icecast:
+  location: TR
+  admin: admin@ont-radio.rf.gd
+  hostname: stream.example.com        # public alan adınız
+  limits:
+    clients: 100
+    sources: 2
+    queue-size: 524288
+    client-timeout: 30
+    header-timeout: 15
+    source-timeout: 10
+    burst-on-connect: 1
+    burst-size: 65535
+  authentication:
+    source-password: source-hunter2    # source -> icecast parolası
+    relay-password: relay-hunter2
+    admin-user: admin
+    admin-password: admin-hunter2
+  listen-socket:
+    port: 8000
+    bind-address: 0.0.0.0
+  http-headers:
+    - name: Access-Control-Allow-Origin
+      value: "*"
+  fileserve: 1
+  paths:
+    basedir: /usr/share/icecast2
+    logdir: /var/log/icecast2
+    webroot: /usr/share/icecast2/web
+    adminroot: /usr/share/icecast2/admin
+    alias source "/" destination "/status.xsl"
+  logging:
+    loglevel: 3
+    logsize: 10000
+  security:
+    chroot: 0

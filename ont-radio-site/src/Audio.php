@@ -34,6 +34,8 @@ final class Audio
                 // düşerse sessizlik
             } elseif ($source === 'url' && $sourceId !== '') {
                 Stream::serveRemote($sourceId, Telegram::mimeFor(parse_url($sourceId, PHP_URL_PATH) ?: $sourceId), null, 86400);
+            } elseif ($source === 'youtube' && $sourceId !== '') {
+                self::serveYouTube($sourceId, $silence);
             } elseif ($source === 'telegram' && $sourceId !== '') {
                 self::serveTelegram($sourceId, $silence);
             }
@@ -51,9 +53,16 @@ final class Audio
     /** Tek paylaşılabilir yayın linki: çalan parçayı servis et; harici akış varsa oraya yönlendir. */
     public static function serveCurrent(): never
     {
-        $external = Settings::get('stream_url', '');
-        if ($external === '') $external = (string) Config::get('stream_url', '');
-        if ($external !== '') { header('Location: ' . $external, true, 302); exit; }
+        $external = trim(Settings::get('stream_url', ''));
+        if ($external === '' || !filter_var($external, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $external)) {
+            $external = trim((string) Config::get('stream_url', ''));
+        }
+        // yalnızca gerçek http(s) akış adresine yönlendir; kendine döngü yok
+        $self = base_url() . '/stream-radio';
+        if ($external !== '' && filter_var($external, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $external)
+            && rtrim($external, '/') !== rtrim($self, '/')) {
+            header('Location: ' . $external, true, 302); exit;
+        }
         $state = Radio::state();
         $id = (int) ($state['track_id'] ?? 0);
         if ($id > 0) self::serve($id);
@@ -61,6 +70,18 @@ final class Audio
         $silence = Config::docroot() . '/silence.mp3';
         if (is_file($silence)) Stream::serveFile($silence, 'audio/mpeg', 3600);
         http_response_code(502); exit;
+    }
+
+    /** YouTube kaynağını ses olarak aktar. */
+    private static function serveYouTube(string $sourceId, string $silence): void
+    {
+        $url = YouTube::resolveAudioUrl($sourceId);
+        if ($url !== null) {
+            Stream::serveRemote($url, Telegram::mimeFor(parse_url($url, PHP_URL_PATH) ?: $url) ?: 'audio/mpeg', null, 300);
+        }
+        // çözülemedi -> sessizlik yedeği
+        if (is_file($silence)) Stream::serveFile($silence, 'audio/mpeg', 300);
+        http_response_code(502); exit('YouTube sesi çözülemedi (yt-dlp/Piped gerekli)');
     }
 
     private static function serveTelegram(string $fileId, string $silence): void

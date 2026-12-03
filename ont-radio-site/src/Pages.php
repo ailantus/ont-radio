@@ -502,7 +502,7 @@ final class Pages
     /** @return array<string,mixed> */
     private static function trackInput(array $post): array
     {
-        $source = in_array($post['source'] ?? 'telegram', ['telegram', 'url', 'file'], true) ? $post['source'] : 'telegram';
+        $source = in_array($post['source'] ?? 'telegram', ['telegram', 'url', 'file', 'youtube'], true) ? $post['source'] : 'telegram';
         return [
             'source' => $source,
             'source_id' => trim((string) ($post['source_id'] ?? '')),
@@ -560,7 +560,7 @@ final class Pages
             $title = trim((string) ($t['title'] ?? 'Parça')) ?: 'Parça';
             $artist = trim((string) ($t['artist'] ?? 'Telegram')) ?: 'Telegram';
             $dur = max(0, (float) ($t['duration'] ?? 0));
-            $source = in_array($t['source'] ?? 'telegram', ['telegram', 'url', 'file'], true) ? $t['source'] : 'telegram';
+            $source = in_array($t['source'] ?? 'telegram', ['telegram', 'url', 'file', 'youtube'], true) ? $t['source'] : 'telegram';
 
             $existing = Db::one('SELECT `id` FROM `tracks` WHERE `source_id`=? AND `source`=?', [$fileId, $source]);
             if ($existing) {

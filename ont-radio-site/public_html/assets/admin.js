@@ -2,9 +2,8 @@
 (function () {
   'use strict';
 
-  // Radyo kontrol butonları (data-action)
-  document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('[data-control]').forEach(function (btn) {
+  function adminInit() {
+    document.querySelectorAll('[data-control]').forEach(function (btn) { if (btn.__bound) return; btn.__bound = true;
       btn.addEventListener('click', function () {
         var action = btn.getAttribute('data-control');
         var extra = {};
@@ -15,15 +14,15 @@
           method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': m ? m.getAttribute('content') : '' },
           body: JSON.stringify(Object.assign({ action: action }, extra))
-        }).then(function (r) { return r.json(); }).then(function () { location.reload(); }).catch(function () {});
+        }).then(function (r) { return r.json(); }).then(function () { if (window.ontNavigate) window.ontNavigate(location.href, { pop: true }); else location.reload(); }).catch(function () {});
       });
     });
 
     // onay diyalogları
-    document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-      form.addEventListener('submit', function (e) {
-        if (!confirm(form.getAttribute('data-confirm'))) e.preventDefault();
-      });
+    document.querySelectorAll('form[data-confirm]').forEach(function (form) { if (form.__bound) return; form.__bound = true;
+      form.addEventListener('submit', function (e) { if (!confirm(form.getAttribute('data-confirm'))) e.preventDefault(); });
     });
-  });
+  }
+  document.addEventListener('DOMContentLoaded', adminInit);
+  window.ontInit && (function(){ var prev=window.ontInit; window.ontInit=function(){ prev(); adminInit(); }; })();
 })();

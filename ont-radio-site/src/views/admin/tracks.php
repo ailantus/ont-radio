@@ -8,6 +8,22 @@
   </form>
 </div>
 
+
+<div class="card" style="border-color:var(--accent)">
+  <h2>📺 YouTube Linki Ekle</h2>
+  <p class="muted small">YouTube <strong>watch/youtu.be/shorts/embed</strong> linki veya 11 karakterlik video ID. Radyoda ses olarak çalınır.</p>
+  <form method="post" action="/admin/parcalar/yeni" class="form-grid" style="align-items:end">
+    <input type="hidden" name="_csrf" value="<?= e(Auth::csrf()) ?>">
+    <input type="hidden" name="source" value="youtube">
+    <input type="hidden" name="enabled" value="1">
+    <div><label>YouTube linki</label><input type="text" name="source_id" placeholder="https://www.youtube.com/watch?v=… veya https://youtu.be/…" required></div>
+    <div><label>Başlık</label><input type="text" name="title" placeholder="Parça adı"></div>
+    <div><label>Sanatçı</label><input type="text" name="artist" placeholder="Sanatçı"></div>
+    <div><button class="btn btn-primary" type="submit">➕ Ekle &amp; Radyoya Ekle</button></div>
+  </form>
+  <p class="muted small" style="margin-top:8px">⚠️ Ses çıkarma sunucuda: <code>yt-dlp</code> kuruluysa kullanılır; paylaşımlı PHP hosting'de (örn. InfinityFree) <code>exec</code> kapalıysa halka açık <strong>Piped/Invidious API</strong> denenir; çözülemezse sessizlik. <strong>Kesin için orijinal ONT RADIO akışı:</strong> YouTube’u <code>@radyoalse_bot</code>'a gönderin → GitHub <code>telegram-live.yml</code> <code>yt-dlp</code> ile Telegram'a indirir → <code>radio/playlist.json</code> <code>file_id</code> → <strong>İçe Aktar</strong>. veya doğrudan <strong>ses URL</strong>/<strong>dosya</strong> kullanın.</p>
+</div>
+
 <div class="card">
   <h2>İçe Aktar</h2>
   <p class="muted small">Orijinal ONT RADIO <code>playlist.json</code> formatı. Dahili kopya varsa URL/JSON boş bırakılabilir. <code>telegram.playlist_url</code> ayarlıysa oradan çeker.</p>

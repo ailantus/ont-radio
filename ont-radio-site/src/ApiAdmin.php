@@ -72,7 +72,7 @@ final class ApiAdmin
     private static function saveTrack(?int $id, array $b): int
     {
         $data = [
-            'source' => in_array($b['source'] ?? 'telegram', ['telegram', 'url', 'file'], true) ? $b['source'] : 'telegram',
+            'source' => in_array($b['source'] ?? 'telegram', ['telegram', 'url', 'file', 'youtube'], true) ? $b['source'] : 'telegram',
             'source_id' => trim((string) ($b['source_id'] ?? $b['file_id'] ?? '')),
             'title' => trim((string) ($b['title'] ?? '')) ?: 'Parça',
             'artist' => trim((string) ($b['artist'] ?? '')) ?: 'Telegram',

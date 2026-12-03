@@ -8,6 +8,7 @@
       <option value="telegram" <?= ($t['source'] ?? 'telegram') === 'telegram' ? 'selected' : '' ?>>Telegram file_id</option>
       <option value="url" <?= ($t['source'] ?? '') === 'url' ? 'selected' : '' ?>>Doğrudan ses URL'si</option>
       <option value="file" <?= ($t['source'] ?? '') === 'file' ? 'selected' : '' ?>>Sunucuya yüklenmiş dosya</option>
+        <option value="youtube" <?= ($t['source'] ?? '') === 'youtube' ? 'selected' : '' ?>>📺 YouTube</option>
     </select>
     <label>Kaynak kimliği <span class="muted small">(Telegram file_id, mp3 URL'si veya dosya adı)</span></label>
     <input type="text" name="source_id" value="<?= e($t['source_id'] ?? '') ?>" <?= ($t['source'] ?? 'telegram') === 'file' ? '' : 'required' ?>>
