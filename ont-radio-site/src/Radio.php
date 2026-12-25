@@ -10,7 +10,7 @@ final class Radio
 {
     public static function emptyState(): array
     {
-        return ['playing' => false, 'track_id' => 0, 'position' => 0.0, 'updated_at' => microtime(true), 'order' => []];
+        return ['playing' => true, 'track_id' => 0, 'position' => 0.0, 'updated_at' => microtime(true), 'order' => []];
     }
 
     /** Aktif parçalar (id => track). */
@@ -53,6 +53,7 @@ final class Radio
                 'cover_url' => self::coverUrl($t, $base),
                 'plays' => (int) $t['plays'],
                 'likes' => (int) ($t['like_count'] ?? 0),
+                'origin' => $t['origin'] ?? null,
                 'stream_url' => $base . '/stream?id=' . $id,
             ];
         }
@@ -100,7 +101,7 @@ final class Radio
         $ids = array_keys($tracks);
         sort($ids);
         if (empty($ids)) {
-            return ['playing' => false, 'track_id' => 0, 'position' => 0.0, 'updated_at' => microtime(true), 'order' => []];
+            return ['playing' => true, 'track_id' => 0, 'position' => 0.0, 'updated_at' => microtime(true), 'order' => []];
         }
 
         $order = [];
@@ -159,9 +160,45 @@ final class Radio
         ];
     }
 
+    /** Harici playlist kaynağından (RADIO_PLAYLIST_URL / telegram.playlist_url) otomatik senkron. */
+    public static function syncExternalPlaylist(bool $force = false): int
+    {
+        $url = trim((string) Config::get('telegram.playlist_url', ''));
+        if ($url === '') return 0;
+        // dakika cache
+        $cacheFile = Config::root() . '/data/.playlist-sync';
+        if (!$force && is_file($cacheFile) && (time() - (int) @file_get_contents($cacheFile)) < 60) return 0;
+        $raw = null; try { $raw = Telegram::httpFetch($url . (str_contains($url, '?') ? '&' : '?') . 'ts=' . time(), [], 15); } catch (Throwable $e) { return 0; }
+        if (!$raw) return 0;
+        $data = json_decode($raw, true);
+        $tracks = is_array($data['tracks'] ?? null) ? $data['tracks'] : [];
+        if (empty($tracks)) return 0;
+        $now = time(); $n = 0;
+        foreach ($tracks as $t) {
+            $fileId = (string) ($t['file_id'] ?? $t['source_id'] ?? '');
+            if ($fileId === '') continue;
+            $srcRaw = (string) ($t['source'] ?? 'telegram');
+            $source = in_array($srcRaw, ['telegram','url','file','youtube'], true) ? $srcRaw : 'telegram';
+            $title = trim((string) ($t['title'] ?? 'Parça')) ?: 'Parça';
+            $artist = trim((string) ($t['artist'] ?? 'Telegram')) ?: 'Telegram';
+            $dur = max(0, (float) ($t['duration'] ?? 0));
+            $origin = (string) ($t['origin'] ?? (($t['via'] ?? '') === 'youtube' ? 'youtube' : null)) ?: null;
+            $existing = Db::one('SELECT `id` FROM `tracks` WHERE `source`=? AND `source_id`=?', [$source, $fileId]);
+            if ($existing) {
+                Db::run('UPDATE `tracks` SET `title`=?, `artist`=?, `duration`=?, `updated_at`=? WHERE `id`=?', [$title, $artist, $dur, $now, (int) $existing['id']]);
+            } else {
+                Db::insert('tracks', ['source'=>$source,'source_id'=>$fileId,'title'=>$title,'artist'=>$artist,'duration'=>$dur,'enabled'=>1,'origin'=>$origin,'created_at'=>$now,'updated_at'=>$now]);
+            }
+            $n++;
+        }
+        @file_put_contents($cacheFile, (string) time());
+        return $n;
+    }
+
     /** Geçerli normalize durum (+gerekirse kalıcı ilerletme +play event). */
     public static function state(): array
     {
+        try { self::syncExternalPlaylist(); } catch (Throwable $e) { /* yayını bozma */ }
         $tracks = self::tracks();
         $raw = self::rawState();
         $state = self::normalize($raw, $tracks);

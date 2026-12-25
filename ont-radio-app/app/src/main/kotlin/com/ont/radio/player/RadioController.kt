@@ -98,7 +98,7 @@ class RadioController(private val context: Context, private val api: Api, privat
             }
             scope.launch(Dispatchers.Main) {
                 // ExoPlayer YALNIZCA main thread'de
-                if (!trackChanged && abs(player.currentPosition / 1000.0 - target) > 1.5) seekSafe(target)
+                if (!trackChanged && abs(player.currentPosition / 1000.0 - target) > 8.0) seekSafe(target)
                 player.playWhenReady = st.playing
                 if (st.playing && !player.isPlaying) player.play() else if (!st.playing && player.isPlaying) player.pause()
             }

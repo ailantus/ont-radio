@@ -25,11 +25,15 @@
   var userPaused = false;       // kullanıcı duraklattı (yerel)
   var heartbeatTimer = null;
   var pollTimer = null;
+  var playPromise = null;
+  var lastSeekAt = 0;
+  var pendingSeek = null;
+  var lastResumeAt = 0;
   var isLoggedIn = !!document.querySelector('meta[name="csrf"]') && !!document.querySelector('.auth-area a[href="/panel"]');
 
   // localStorage tercihleri
   var savedVol = parseInt(localStorage.getItem('ont_volume') || '80', 10);
-  if (!isNaN(savedVol)) { volume.value = savedVol; audio.volume = savedVol / 100; }
+  if (volume && !isNaN(savedVol)) { volume.value = savedVol; audio.volume = savedVol / 100; }
   else audio.volume = 0.8;
 
   function fmt(s) {
@@ -69,9 +73,9 @@
       return;
     }
 
-    elTitle.textContent = track.title || 'Parça';
-    elArtist.textContent = track.artist || '';
-    elCover.src = track.cover || '/assets/cover-default.svg';
+    if (elTitle) elTitle.textContent = track.title || 'Parça';
+    if (elArtist) elArtist.textContent = track.artist || '';
+    if (elCover) elCover.src = track.cover || '/assets/cover-default.svg';
 
     var streamUrl = track.stream_url || ('/stream?id=' + track.id);
     var trackChanged = track.id !== currentTrackId || streamUrl !== currentStreamUrl;
@@ -79,6 +83,7 @@
     if (trackChanged) {
       currentTrackId = track.id;
       currentStreamUrl = streamUrl;
+      pendingSeek = effectivePosition(st);
       audio.src = streamUrl + (streamUrl.indexOf('?') >= 0 ? '&' : '?') + '_ts=' + Date.now();
       audio.load();
       updateLikeButton(false);
@@ -87,25 +92,43 @@
     var dur = (track.duration && track.duration > 0) ? track.duration : (isFinite(audio.duration) ? audio.duration : 0);
     elDur.textContent = fmt(dur);
 
-    // konum senkronu (eğer yerel oynatmıyorsa veya çok sapmışsa)
+    // konum senkronu: yalnızca büyük sapmada ve hazırsa seek (takılmayı önle)
     var target = effectivePosition(st);
     if (dur > 0 && target >= dur) target = dur - 0.05;
-    if (!userPaused) {
+    if (!userPaused && !trackChanged && audio.readyState >= 2 && isFinite(audio.duration)) {
       var drift = audio.currentTime - target;
-      if (trackChanged || Math.abs(drift) > 1.5) {
+      var nowMs = Date.now();
+      if (Math.abs(drift) > 8 && nowMs - lastSeekAt > 10000) {
+        lastSeekAt = nowMs;
         try { audio.currentTime = Math.max(0, target); } catch (e) {}
       }
     }
 
     // çal/duraklat senkronu
     if (st.playing && !userPaused) {
-      if (audio.paused) { var p = audio.play(); if (p && p.catch) p.catch(function () {}); }
-      btnPlay.textContent = '⏸';
+      ensurePlay();
+      if (btnPlay) btnPlay.textContent = '⏸';
     } else {
       if (!audio.paused && !userPaused) audio.pause();
-      btnPlay.textContent = '▶';
+      if (btnPlay) btnPlay.textContent = '▶';
     }
   }
+
+  function ensurePlay() {
+    if (!audio.paused || playPromise) return;
+    try {
+      var p = audio.play();
+      if (p && p.catch) { playPromise = p; p.catch(function () {}).finally(function () { playPromise = null; }); }
+    } catch (e) {}
+  }
+
+  // parça değişince hedef konum metadata gelince bir kez uygula
+  audio.addEventListener('loadedmetadata', function () {
+    if (pendingSeek !== null) {
+      try { audio.currentTime = Math.max(0, pendingSeek); } catch (e) {}
+      pendingSeek = null; lastSeekAt = Date.now();
+    }
+  });
 
   function updateLikeButton(liked) {
     if (!btnLike) return;
@@ -130,11 +153,11 @@
   }
 
   // ---- Olaylar ----
-  btnPlay.addEventListener('click', function () {
+  if (btnPlay) btnPlay.addEventListener('click', function () {
     if (audio.paused) {
       userPaused = false;
-      var p = audio.play(); if (p && p.catch) p.catch(function () {});
-      btnPlay.textContent = '⏸';
+      ensurePlay();
+      if (btnPlay) btnPlay.textContent = '⏸';
     } else {
       userPaused = true;
       audio.pause();
@@ -143,8 +166,19 @@
   });
 
   // kullanıcı sesi keserse yerel duraklat say (radyo senkronunu bozmadan)
-  audio.addEventListener('play', function () { btnPlay.textContent = '⏸'; });
-  audio.addEventListener('pause', function () { if (!userPaused) {} });
+  audio.addEventListener('play', function () { if (btnPlay) btnPlay.textContent = '⏸'; });
+  audio.addEventListener('pause', function () {
+    if (!userPaused && state && state.playing && Date.now() - lastResumeAt > 1000) {
+      lastResumeAt = Date.now(); ensurePlay();
+    }
+  });
+  // ilk kullanıcı hareketinde (tarayıcı kısıtı) çalmaya başla ve sürdür
+  function kickPlay() { if (state && state.playing && !userPaused) ensurePlay(); }
+  ['click','touchstart','keydown','mousedown','pointerdown'].forEach(function (ev) {
+    document.addEventListener(ev, kickPlay, { passive: true });
+  });
+  audio.addEventListener('stalled', kickPlay);
+  audio.addEventListener('waiting', kickPlay);
   audio.addEventListener('timeupdate', function () { elCur.textContent = fmt(audio.currentTime); });
   audio.addEventListener('durationchange', function () { if (isFinite(audio.duration)) elDur.textContent = fmt(audio.duration); });
   audio.addEventListener('ended', function () { /* sunucu senkronu yönetir; kısa bekle sonra poll */ setTimeout(poll, 300); });
